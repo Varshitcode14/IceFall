@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable, List, Optional, Protocol
 
 import numpy as np
@@ -12,6 +15,7 @@ import numpy as np
 from src.execution.executor import ActionExecutor, ExecutionOutcome
 from src.execution.kill_switch import KillSwitch
 from src.execution.stale_guard import StaleClickGuard
+from src.inference.api_guard import RequestCapExceeded
 from src.inference.intent import IntentState
 from src.inference.stream_parser import ActionCommand
 from src.perception.frame_buffer import ConflatingFrameBuffer, DiffGate, Frame
@@ -62,6 +66,7 @@ class DecoupledAgent:
         intent_state: Optional[IntentState] = None,
         kill_switch: Optional[KillSwitch] = None,
         config: Optional[DecoupledConfig] = None,
+        latency_log_path: Optional[str | Path] = None,
     ) -> None:
         self.model = model
         self.executor = executor
@@ -69,6 +74,7 @@ class DecoupledAgent:
         self.intent_state = intent_state or IntentState()
         self.kill_switch = kill_switch
         self.cfg = config or DecoupledConfig()
+        self.latency_log_path = Path(latency_log_path) if latency_log_path else None
         self.buffer = ConflatingFrameBuffer()
         self.diff_gate = DiffGate(
             threshold=self.cfg.diff_threshold if self.cfg.enable_diff_gate else 0.0
@@ -145,6 +151,13 @@ class DecoupledAgent:
         except asyncio.CancelledError:
             self.metrics.inferences_cancelled += 1
             raise
+        except RequestCapExceeded as exc:
+            print(f"[API GUARD] {exc} Stopping cleanly.")
+            self.stop()
+            return
+        except Exception as exc:
+            print(f"[INFER] error (v={version} f={frame.frame_id}): {type(exc).__name__}: {exc}")
+            return
 
     async def infer(self) -> None:
         while not self._stop.is_set():
@@ -204,6 +217,21 @@ class DecoupledAgent:
                     self._version_first_action_recorded.add(v)
                     ttfa = (outcome.executed_at - self._version_start_ts[v]) * 1000.0
                     self.metrics.ttfa_ms.append(ttfa)
+                    if self.latency_log_path is not None:
+                        rec = {
+                            "ts": datetime.now(timezone.utc).isoformat(),
+                            "kind": "ttfa",
+                            "intent_version": v,
+                            "frame_id": cmd.frame_id,
+                            "action": cmd.action,
+                            "x": cmd.x,
+                            "y": cmd.y,
+                            "ttfa_ms": round(ttfa, 1),
+                        }
+                        self.latency_log_path.parent.mkdir(parents=True, exist_ok=True)
+                        with self.latency_log_path.open("a", encoding="utf-8") as f:
+                            f.write(json.dumps(rec) + "\n")
+                        print(f"  [LATENCY] v={v} f={cmd.frame_id} TTFA={ttfa:.1f}ms ({cmd.action})")
 
     async def run(self, duration_s: Optional[float] = None, listen_coro: Optional[Any] = None) -> AgentMetrics:
         loop = asyncio.get_running_loop()

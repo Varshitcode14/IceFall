@@ -220,6 +220,7 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
         intent_state=intent,
         kill_switch=ks,
         config=DecoupledConfig(target_fps=15.0, diff_threshold=0.015),
+        latency_log_path=ROOT / "benchmarks" / "live_latency.jsonl",
     )
 
     print(f"=== skydive-ot {mode.upper()} MODE (model={model.model}, cap={max_requests} req) ===")
@@ -235,16 +236,21 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
 
             async def on_utt(wav_bytes: bytes, dur_s: float):
                 print(f"[LISTEN] transcribing {dur_s:.1f}s utterance...")
+                t_stt = time.monotonic()
                 try:
                     text = await transcribe_wav_gemini(wav_bytes, guard, model.model)
                 except Exception as exc:
                     print(f"[LISTEN] transcription error: {exc}")
+                    if "cap reached" in str(exc).lower():
+                        stop_event.set()
+                        agent.stop()
                     return
+                stt_ms = (time.monotonic() - t_stt) * 1000.0
                 if text and len(text) >= 3 and any(ch.isalpha() for ch in text):
                     snap = intent.update(text, active=True)
-                    print(f"[LISTEN] intent v={snap.version}: {snap.text!r}")
+                    print(f"[LISTEN] intent v={snap.version}: {snap.text!r} [STT={stt_ms:.0f}ms]")
                 else:
-                    print(f"[LISTEN] ignored noise/short clip: {text!r}")
+                    print(f"[LISTEN] ignored noise/short clip: {text!r} [STT={stt_ms:.0f}ms]")
 
             tasks.append(
                 asyncio.create_task(
@@ -271,6 +277,14 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
         f"Executed: {len(backend.events)} | Cancelled: {metrics.inferences_cancelled} | "
         f"Stale aborts: {stale_guard.aborts}"
     )
+    if metrics.ttfa_ms:
+        s = sorted(metrics.ttfa_ms)
+        p50 = s[len(s) // 2]
+        p95 = s[min(len(s) - 1, int(0.95 * len(s)))]
+        print(
+            f"Live TTFA (ms): count={len(s)} min={s[0]:.0f} P50={p50:.0f} "
+            f"P95={p95:.0f} max={s[-1]:.0f} (logged to benchmarks/live_latency.jsonl)"
+        )
     return 0
 
 

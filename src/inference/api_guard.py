@@ -96,10 +96,6 @@ class ApiGuard:
                     self._recent_ts.popleft()
                 if len(self._recent_ts) >= self.rpm_limit:
                     wait_s = 60.0 - (now - self._recent_ts[0])
-                elif self._recent_ts:
-                    elapsed = now - self._recent_ts[-1]
-                    if elapsed < self.min_interval_s:
-                        wait_s = self.min_interval_s - elapsed
                 if wait_s <= 0:
                     self._request_count += 1
                     self._recent_ts.append(now)
