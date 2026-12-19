@@ -1,4 +1,8 @@
-# `skydive-ot` — Decoupled Sub-Second Computer-Use Agent Prototype
+# IceFall (`skydive-ot`) — Decoupled Sub-Second Computer-Use Agent Prototype
+
+[![GitHub](https://img.shields.io/badge/repo-Varshitcode14%2FIceFall-blue)](https://github.com/Varshitcode14/IceFall)
+[![Tests](https://img.shields.io/badge/tests-20%20passed-brightgreen)](#1-run-all-tests-zero-api-calls)
+[![Python](https://img.shields.io/badge/python-3.12-3776AB)](requirements.txt)
 
 An open-source, benchmarked computer-use agent prototype comparing the traditional **sequential loop** (`capture → send → wait → execute`) against a **decoupled concurrent architecture** (`observe ∥ listen ∥ infer ∥ execute`) using the **same underlying model**.
 
