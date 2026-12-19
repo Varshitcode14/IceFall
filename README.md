@@ -31,7 +31,8 @@ An open-source, benchmarked computer-use agent prototype comparing the tradition
 skydive-ot/
 ├── src/
 │   ├── perception/
-│   │   └── frame_buffer.py        # 1-slot conflating buffer, DiffGate, mss loop
+│   │   ├── frame_buffer.py        # 1-slot conflating buffer, DiffGate, mss loop
+│   │   └── audio_input.py         # Live sounddevice mic capture + RMS EnergyVAD
 │   ├── inference/
 │   │   ├── api_guard.py           # Rate limiter, 429 backoff, cap, usage_log.jsonl
 │   │   ├── baseline_sequential.py # Traditional sequential baseline loop
@@ -49,8 +50,9 @@ skydive-ot/
 │   ├── results.json               # Fixed-seed benchmark output
 │   └── test_ui/index.html         # Moving target + popup + delayed layout shift UI
 ├── scripts/
-│   └── discover_models.py         # API model discovery -> config.yaml + smoke test
-├── tests/                         # 18 offline unit & integration tests
+│   ├── discover_models.py         # API model discovery -> config.yaml + smoke test
+│   └── run_live.py                # End-to-end runner (--mode sim | dry-run | live, --voice)
+├── tests/                         # 20 offline unit & integration tests
 └── PHASE_*_REPORT.md              # Per-phase build, command, output & API logs
 ```
 
@@ -66,7 +68,19 @@ python -m pytest -v tests
 python benchmarks/harness.py --seed 42 --trials 60
 ```
 
-### 3. Open the Dynamic UI Testbed
+### 3. Run the End-to-End SkyDive Demo
+```powershell
+# Safe offline live demo (0 API calls, shows mid-sentence cancel + TTFA)
+python scripts/run_live.py --mode sim
+
+# Real screen + real mic (prints actions without clicking; requires .env + config.yaml)
+python scripts/run_live.py --mode dry-run --voice --max-requests 20
+
+# Full live control (moves mouse / clicks; press Esc twice quickly to STOP)
+python scripts/run_live.py --mode live --voice --max-requests 20
+```
+
+### 4. Open the Dynamic UI Testbed
 Open `benchmarks/test_ui/index.html?seed=42` in any browser (supports `?auto=1` for automatic focus-stealing popups and delayed layout shifts).
 
 ### 4. Run With Live Gemini API (Optional)
