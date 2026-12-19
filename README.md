@@ -8,6 +8,16 @@ An open-source, benchmarked computer-use agent prototype comparing the tradition
 
 > Built as a clean, reproducible response to the Scogo AI *"Put OpenAI's SkyDive to Operation Theater"* engineering challenge.
 
+## Real Live Measurements on Windows (Same PC, Same Network)
+
+| Transport Path | Model | Observed TTFA | Notes |
+|---|---|---:|---|
+| 2-step HTTP (`STT → Infer`) | `gemini-3.5-flash-lite` | `1,406 – 14,922 ms` | Separate STT (`1.4–6.2s`) + duplicate frame re-inference stalled RPM |
+| 1-shot Fused HTTP (`Audio + Screen`) | `gemini-3.5-flash-lite` | `~3,266 ms` | Eliminated STT round-trip, halved API calls |
+| **Persistent WebSocket (Gemini Live)** | `gemini-3.1-flash-live-preview` | **`750 ms`** | `bidiGenerateContent` tool call, native VAD + barge-in (**`< 1s`!**) |
+| Persistent WebSocket (Gemini Live) | `gemini-3.8-live` | **`766 ms`** | `bidiGenerateContent` tool call |
+| Persistent WebSocket (Gemini Live) | `gemini-2.5-flash-native-audio-latest` | `1,297 ms` | Fastest handshake (`1,078 ms`) |
+
 ## Key Results (`seed=42`, `trials=60`, same model latency distribution)
 
 | Variant | P50 TTFA (ms) | P95 TTFA (ms) | Stale Abort % | Misclick % | Tokens/min |
@@ -55,7 +65,8 @@ skydive-ot/
 │   └── test_ui/index.html         # Moving target + popup + delayed layout shift UI
 ├── scripts/
 │   ├── discover_models.py         # API model discovery -> config.yaml + smoke test
-│   └── run_live.py                # End-to-end runner (--mode sim | dry-run | live, --voice)
+│   ├── run_live.py                # HTTP streaming runner (--mode sim | dry-run | live, --voice)
+│   └── run_gemini_live.py         # Sub-second Gemini Live WebSocket runner (voice + video)
 ├── tests/                         # 20 offline unit & integration tests
 └── PHASE_*_REPORT.md              # Per-phase build, command, output & API logs
 ```
@@ -74,13 +85,17 @@ python benchmarks/harness.py --seed 42 --trials 60
 
 ### 3. Run the End-to-End SkyDive Demo
 ```powershell
+# ⭐ FASTEST (sub-second): Persistent Gemini Live WebSocket (real mic + 1 FPS screen + tool calls)
+python scripts/run_gemini_live.py --mode dry-run --voice   # safe dry-run first
+python scripts/run_gemini_live.py --mode live --voice      # real clicks/typing (Esc+Esc to stop)
+
 # Safe offline live demo (0 API calls, shows mid-sentence cancel + TTFA)
 python scripts/run_live.py --mode sim
 
-# Real screen + real mic (prints actions without clicking; requires .env + config.yaml)
+# HTTP fused fallback (prints actions without clicking; requires .env + config.yaml)
 python scripts/run_live.py --mode dry-run --voice --max-requests 20
 
-# Full live control (moves mouse / clicks; press Esc twice quickly to STOP)
+# Full live HTTP control (moves mouse / clicks; press Esc twice quickly to STOP)
 python scripts/run_live.py --mode live --voice --max-requests 20
 ```
 
