@@ -93,6 +93,11 @@ class DecoupledAgent:
         self._last_inferred_frame_id: int = -1
         self._version_start_ts: dict[int, float] = {}
         self._version_first_action_recorded: set[int] = set()
+        self._reinfer_requested: bool = False
+
+    def request_reinfer(self) -> None:
+        """Called on stale-click abort to explicitly re-infer the latest frame."""
+        self._reinfer_requested = True
 
     def stop(self) -> None:
         self._stop.set()
@@ -190,12 +195,15 @@ class DecoupledAgent:
                 await asyncio.sleep(0.005)
                 continue
 
+            # Infer once per new intent_version, or when explicitly requested (e.g. stale-click abort)
+            # This prevents burning RPM quota on duplicate background frame changes.
             state_changed = (
                 snap.version != self._last_inferred_version
-                or frame.frame_id != self._last_inferred_frame_id
+                or (self._reinfer_requested and frame.frame_id != self._last_inferred_frame_id)
             )
             task_busy = self._infer_task is not None and not self._infer_task.done()
             if state_changed and not task_busy:
+                self._reinfer_requested = False
                 self._last_inferred_version = snap.version
                 self._last_inferred_frame_id = frame.frame_id
                 self._infer_task = asyncio.create_task(

@@ -208,9 +208,6 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
         kill_switch=ks,
         intent_state=intent,
         stale_guard=stale_guard,
-        on_stale_abort=lambda cmd: print(
-            f"  [STALE GUARD] ABORTED click({cmd.x}, {cmd.y}) f={cmd.frame_id}"
-        ),
     )
     frame_source = make_mss_source(monitor_index=1)
     agent = DecoupledAgent(
@@ -222,35 +219,72 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
         config=DecoupledConfig(target_fps=15.0, diff_threshold=0.015),
         latency_log_path=ROOT / "benchmarks" / "live_latency.jsonl",
     )
+    executor.on_stale_abort = lambda cmd: (
+        print(f"  [STALE GUARD] ABORTED click({cmd.x}, {cmd.y}) f={cmd.frame_id} -> re-infer"),
+        agent.request_reinfer(),
+    )
 
     print(f"=== skydive-ot {mode.upper()} MODE (model={model.model}, cap={max_requests} req) ===")
+    print("Fused 1-shot Audio+Screen mode enabled (skips separate STT round-trip!).")
     print("Press Esc twice quickly to STOP immediately.")
+
+    fused_ttfa_ms: list[float] = []
+    voice_ver = {"n": 100}
 
     async def listen_combined():
         tasks = [asyncio.create_task(stdin_intent_loop(intent, stop_event))]
         if use_voice:
-            print("[LISTEN] Live microphone enabled (speak naturally; barge-in interrupts).")
+            print("[LISTEN] Live microphone enabled (speak naturally).")
 
             def on_barge_in():
                 print("[LISTEN] speech detected...")
 
             async def on_utt(wav_bytes: bytes, dur_s: float):
-                print(f"[LISTEN] transcribing {dur_s:.1f}s utterance...")
-                t_stt = time.monotonic()
+                frame = agent.buffer.peek_latest()
+                if frame is None:
+                    return
+                voice_ver["n"] += 1
+                v = voice_ver["n"]
+                t0 = time.monotonic()
+                print(f"[LISTEN] fused audio+screen ({dur_s:.1f}s) v={v}...")
+                # Bump intent_version and mark already handled so background infer() doesn't duplicate
+                cur_snap = intent.update(f"voice_v{v}", active=True)
+                agent._last_inferred_version = cur_snap.version
+                first_logged = False
                 try:
-                    text = await transcribe_wav_gemini(wav_bytes, guard, model.model)
+                    async for cmd in model.stream_actions_from_audio(
+                        image=frame.image,
+                        wav_bytes=wav_bytes,
+                        frame_id=frame.frame_id,
+                        intent_version=cur_snap.version,
+                        early_dispatch=True,
+                    ):
+                        if stop_event.is_set():
+                            return
+                        # Mark active for executor check
+                        out = executor.execute_one(
+                            ActionCommand(
+                                action=cmd.action,
+                                x=cmd.x,
+                                y=cmd.y,
+                                text=cmd.text,
+                                key=cmd.key,
+                                frame_id=cmd.frame_id,
+                                intent_version=cur_snap.version,
+                                raw_json=cmd.raw_json,
+                            ),
+                            reference_frame=frame,
+                        ) if cmd.action != "wait" else None
+                        if out is not None and not first_logged and out.status == "executed":
+                            first_logged = True
+                            ttfa = (out.executed_at - t0) * 1000.0
+                            fused_ttfa_ms.append(ttfa)
+                            print(f"  [LATENCY] fused v={cur_snap.version} TTFA={ttfa:.0f}ms ({cmd.action})")
                 except Exception as exc:
-                    print(f"[LISTEN] transcription error: {exc}")
+                    print(f"[INFER] fused voice error: {exc}")
                     if "cap reached" in str(exc).lower():
                         stop_event.set()
                         agent.stop()
-                    return
-                stt_ms = (time.monotonic() - t_stt) * 1000.0
-                if text and len(text) >= 3 and any(ch.isalpha() for ch in text):
-                    snap = intent.update(text, active=True)
-                    print(f"[LISTEN] intent v={snap.version}: {snap.text!r} [STT={stt_ms:.0f}ms]")
-                else:
-                    print(f"[LISTEN] ignored noise/short clip: {text!r} [STT={stt_ms:.0f}ms]")
 
             tasks.append(
                 asyncio.create_task(
@@ -272,18 +306,18 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
     finally:
         ks.stop()
 
+    all_ttfa = sorted(metrics.ttfa_ms + fused_ttfa_ms)
     print(
         f"\nStopped. API calls used: {guard.request_count}/{max_requests} | "
         f"Executed: {len(backend.events)} | Cancelled: {metrics.inferences_cancelled} | "
         f"Stale aborts: {stale_guard.aborts}"
     )
-    if metrics.ttfa_ms:
-        s = sorted(metrics.ttfa_ms)
-        p50 = s[len(s) // 2]
-        p95 = s[min(len(s) - 1, int(0.95 * len(s)))]
+    if all_ttfa:
+        p50 = all_ttfa[len(all_ttfa) // 2]
+        p95 = all_ttfa[min(len(all_ttfa) - 1, int(0.95 * len(all_ttfa)))]
         print(
-            f"Live TTFA (ms): count={len(s)} min={s[0]:.0f} P50={p50:.0f} "
-            f"P95={p95:.0f} max={s[-1]:.0f} (logged to benchmarks/live_latency.jsonl)"
+            f"Live TTFA (ms): count={len(all_ttfa)} min={all_ttfa[0]:.0f} P50={p50:.0f} "
+            f"P95={p95:.0f} max={all_ttfa[-1]:.0f} (logged to benchmarks/live_latency.jsonl)"
         )
     return 0
 
