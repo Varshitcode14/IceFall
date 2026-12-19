@@ -1,0 +1,111 @@
+{
+  "mode": "deterministic_offline_simulation",
+  "note": "Same underlying Flash-Lite streaming latency distribution for both Sequential and Decoupled. Pass --live with GEMINI_API_KEY in .env to run live API trials (capped by --max-requests).",
+  "seed": 42,
+  "trials": 60,
+  "speedup_p50_ms": 739.3,
+  "speedup_p50_factor": 2.32,
+  "token_savings_pct": 44.3,
+  "results": [
+    {
+      "variant": "sequential_baseline",
+      "seed": 42,
+      "trials": 60,
+      "p50_ttfa_ms": 1299.7,
+      "p95_ttfa_ms": 2440.7,
+      "mean_ttfa_ms": 1436.9,
+      "stale_click_abort_rate": 0.0,
+      "misclick_rate": 0.25,
+      "tokens_per_min": 15900.0,
+      "wasted_tokens_mid_sentence": 2880,
+      "flags": {
+        "conflating": false,
+        "diff_gate": false,
+        "early_dispatch": false,
+        "stale_guard": false,
+        "intent_cancel": false,
+        "idle_gate": false
+      }
+    },
+    {
+      "variant": "+conflating_and_diff_gate",
+      "seed": 42,
+      "trials": 60,
+      "p50_ttfa_ms": 1136.4,
+      "p95_ttfa_ms": 2268.6,
+      "mean_ttfa_ms": 1267.5,
+      "stale_click_abort_rate": 0.0,
+      "misclick_rate": 0.25,
+      "tokens_per_min": 15900.0,
+      "wasted_tokens_mid_sentence": 2880,
+      "flags": {
+        "conflating": true,
+        "diff_gate": true,
+        "early_dispatch": false,
+        "stale_guard": false,
+        "intent_cancel": false,
+        "idle_gate": false
+      }
+    },
+    {
+      "variant": "+early_dispatch_parser",
+      "seed": 42,
+      "trials": 60,
+      "p50_ttfa_ms": 578.6,
+      "p95_ttfa_ms": 1660.3,
+      "mean_ttfa_ms": 721.6,
+      "stale_click_abort_rate": 0.0,
+      "misclick_rate": 0.25,
+      "tokens_per_min": 14250.0,
+      "wasted_tokens_mid_sentence": 2880,
+      "flags": {
+        "conflating": true,
+        "diff_gate": true,
+        "early_dispatch": true,
+        "stale_guard": false,
+        "intent_cancel": false,
+        "idle_gate": false
+      }
+    },
+    {
+      "variant": "+stale_click_guard",
+      "seed": 42,
+      "trials": 60,
+      "p50_ttfa_ms": 578.6,
+      "p95_ttfa_ms": 1660.3,
+      "mean_ttfa_ms": 721.6,
+      "stale_click_abort_rate": 0.25,
+      "misclick_rate": 0.0,
+      "tokens_per_min": 14250.0,
+      "wasted_tokens_mid_sentence": 2880,
+      "flags": {
+        "conflating": true,
+        "diff_gate": true,
+        "early_dispatch": true,
+        "stale_guard": true,
+        "intent_cancel": false,
+        "idle_gate": false
+      }
+    },
+    {
+      "variant": "decoupled_full",
+      "seed": 42,
+      "trials": 60,
+      "p50_ttfa_ms": 560.4,
+      "p95_ttfa_ms": 641.8,
+      "mean_ttfa_ms": 565.5,
+      "stale_click_abort_rate": 0.2,
+      "misclick_rate": 0.0,
+      "tokens_per_min": 8850.0,
+      "wasted_tokens_mid_sentence": 360,
+      "flags": {
+        "conflating": true,
+        "diff_gate": true,
+        "early_dispatch": true,
+        "stale_guard": true,
+        "intent_cancel": true,
+        "idle_gate": true
+      }
+    }
+  ]
+}
