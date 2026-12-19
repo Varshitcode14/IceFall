@@ -40,11 +40,16 @@ from src.perception.frame_buffer import ConflatingFrameBuffer, DiffGate, make_ms
 
 SYSTEM_PROMPT = (
     "You are IceFall, a real-time sub-second Windows computer-use agent. "
-    "You see a live stream of the user's screen (normalized coordinates 0..1000: "
+    "You see a live 1 FPS stream of the user's screen (normalized coordinates 0..1000: "
     "x=0 left, x=1000 right, y=0 top, y=1000 bottom) and hear the user's voice directly. "
+    "ALWAYS look at the LATEST screenshot carefully before choosing coordinates, and "
+    "NEVER blindly repeat the previous click coordinates. "
     "When the user gives a command, immediately call the matching tool "
     "(click, type_text, or press_key) with zero preamble. "
-    "Keep any spoken reply extremely short (1-3 words max). "
+    "Use keyboard shortcuts when faster: press_key('ctrl+t') for new tab, "
+    "press_key('ctrl+l') for address bar, press_key('win') for Start menu, "
+    "press_key('alt+f4') to close window, press_key('enter') to submit. "
+    "Keep any spoken reply extremely short (1-2 words max). "
     "If the user interrupts or changes their mind, follow only the latest instruction."
 )
 
@@ -110,11 +115,14 @@ def _build_tools():
                 ),
                 types.FunctionDeclaration(
                     name="press_key",
-                    description="Press a keyboard key such as enter, esc, tab, win, backspace.",
+                    description=(
+                        "Press a key or hotkey combo such as enter, esc, tab, win, "
+                        "backspace, ctrl+t, ctrl+l, alt+f4."
+                    ),
                     parameters=types.Schema(
                         type="OBJECT",
                         properties={
-                            "key": types.Schema(type="STRING", description="Key name"),
+                            "key": types.Schema(type="STRING", description="Key or hotkey name"),
                         },
                         required=["key"],
                     ),
@@ -210,20 +218,40 @@ async def run_gemini_live(mode: str, use_voice: bool, max_seconds: int) -> int:
                 await asyncio.sleep(0.25)
 
         async def observe_video():
-            # Live API recommended: 1 FPS, 768x768, skip unchanged frames via DiffGate
-            while not stop_event.is_set():
-                img = frame_source()
-                changed, score = diff_gate.evaluate(img)
-                frame = buffer.push(img, diff_score=score) if changed else buffer.peek_latest()
-                if changed and frame is not None:
-                    jpeg = encode_frame_jpeg(img, quality=65, max_width=768)
-                    await session.send_realtime_input(
-                        video=types.Blob(data=jpeg, mime_type="image/jpeg")
-                    )
-                    frames_sent["n"] += 1
-                else:
-                    frames_skipped["n"] += 1
-                await asyncio.sleep(1.0)
+            # Live API recommended: 1 FPS, 768x768, skip unchanged unless heartbeat > 3s
+            last_sent_ts = 0.0
+            try:
+                while not stop_event.is_set():
+                    try:
+                        img = frame_source()
+                    except Exception as exc:
+                        print(f"[VIDEO] capture error: {type(exc).__name__}: {exc}")
+                        await asyncio.sleep(1.0)
+                        continue
+                    changed, score = diff_gate.evaluate(img)
+                    now = time.monotonic()
+                    force_heartbeat = (now - last_sent_ts) >= 3.0
+                    if changed or force_heartbeat:
+                        frame = buffer.push(img, diff_score=score)
+                        jpeg = encode_frame_jpeg(img, quality=70, max_width=768)
+                        try:
+                            await session.send_realtime_input(
+                                video=types.Blob(data=jpeg, mime_type="image/jpeg")
+                            )
+                            last_sent_ts = now
+                            frames_sent["n"] += 1
+                            if frames_sent["n"] <= 3 or frames_sent["n"] % 10 == 0:
+                                print(
+                                    f"[VIDEO] frame #{frames_sent['n']} sent "
+                                    f"({frame.width}x{frame.height}, {len(jpeg)//1024}KB)"
+                                )
+                        except Exception as exc:
+                            print(f"[VIDEO] send error: {type(exc).__name__}: {exc}")
+                    else:
+                        frames_skipped["n"] += 1
+                    await asyncio.sleep(1.0)
+            except asyncio.CancelledError:
+                raise
 
         async def listen_mic():
             if not use_voice:

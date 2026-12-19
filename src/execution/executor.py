@@ -50,6 +50,7 @@ class PyAutoGUIBackend:
 
     def click(self, x: int, y: int) -> None:
         print(f"  [LIVE EXEC] click(x={x}, y={y})")
+        self._pag.moveTo(x=x, y=y, duration=0.08)
         self._pag.click(x=x, y=y)
 
     def type_text(self, text: str) -> None:
@@ -58,7 +59,11 @@ class PyAutoGUIBackend:
 
     def press_key(self, key: str) -> None:
         print(f"  [LIVE EXEC] key(key={key!r})")
-        self._pag.press(key)
+        if "+" in key:
+            parts = [p.strip().lower() for p in key.split("+") if p.strip()]
+            self._pag.hotkey(*parts)
+        else:
+            self._pag.press(key.strip().lower())
 
 
 @dataclass(frozen=True)
