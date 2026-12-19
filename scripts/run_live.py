@@ -220,8 +220,8 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
         latency_log_path=ROOT / "benchmarks" / "live_latency.jsonl",
     )
     executor.on_stale_abort = lambda cmd: (
-        print(f"  [STALE GUARD] ABORTED click({cmd.x}, {cmd.y}) f={cmd.frame_id} -> re-infer"),
-        agent.request_reinfer(),
+        print(f"  [STALE GUARD] ABORTED click({cmd.x}, {cmd.y}) f={cmd.frame_id}"),
+        agent.request_reinfer() if not intent.snapshot().text.startswith("voice_v") else None,
     )
 
     print(f"=== skydive-ot {mode.upper()} MODE (model={model.model}, cap={max_requests} req) ===")
@@ -247,9 +247,11 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
                 v = voice_ver["n"]
                 t0 = time.monotonic()
                 print(f"[LISTEN] fused audio+screen ({dur_s:.1f}s) v={v}...")
-                # Bump intent_version and mark already handled so background infer() doesn't duplicate
+                # Bump intent_version and keep active=False for the text-only background infer() loop
+                # (we execute fused audio directly here so stale re-infer never sends "voice_v101" text!)
                 cur_snap = intent.update(f"voice_v{v}", active=True)
                 agent._last_inferred_version = cur_snap.version
+                agent._reinfer_requested = False
                 first_logged = False
                 try:
                     async for cmd in model.stream_actions_from_audio(
