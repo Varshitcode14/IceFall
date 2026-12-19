@@ -49,12 +49,15 @@ class PyAutoGUIBackend:
         self._pag = pyautogui
 
     def click(self, x: int, y: int) -> None:
+        print(f"  [LIVE EXEC] click(x={x}, y={y})")
         self._pag.click(x=x, y=y)
 
     def type_text(self, text: str) -> None:
+        print(f"  [LIVE EXEC] type(text={text!r})")
         self._pag.write(text, interval=0.01)
 
     def press_key(self, key: str) -> None:
+        print(f"  [LIVE EXEC] key(key={key!r})")
         self._pag.press(key)
 
 

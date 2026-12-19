@@ -49,15 +49,18 @@ class EnergyVAD:
     def __init__(
         self,
         sample_rate: int = 16000,
-        energy_threshold: float = 0.02,
-        silence_chunks_to_end: int = 8,
-        min_speech_chunks: int = 3,
+        energy_threshold: float = 0.045,
+        silence_chunks_to_end: int = 10,
+        min_speech_chunks: int = 4,
+        start_confirm_chunks: int = 2,
     ) -> None:
         self.sample_rate = sample_rate
         self.energy_threshold = energy_threshold
         self.silence_chunks_to_end = silence_chunks_to_end
         self.min_speech_chunks = min_speech_chunks
+        self.start_confirm_chunks = start_confirm_chunks
         self._in_speech = False
+        self._voice_streak = 0
         self._silence_count = 0
         self._speech_chunks: List[np.ndarray] = []
 
@@ -69,32 +72,40 @@ class EnergyVAD:
 
         if is_voice:
             self._silence_count = 0
+            self._voice_streak += 1
             if not self._in_speech:
-                self._in_speech = True
-                self._speech_chunks = []
-                events.append(VADEvent(kind="speech_start"))
-            self._speech_chunks.append(chunk.copy())
-        elif self._in_speech:
-            self._speech_chunks.append(chunk.copy())
-            self._silence_count += 1
-            if self._silence_count >= self.silence_chunks_to_end:
-                self._in_speech = False
-                if len(self._speech_chunks) >= self.min_speech_chunks:
-                    pcm = np.concatenate(self._speech_chunks, axis=0)
-                    dur = pcm.size / float(self.sample_rate)
-                    events.append(
-                        VADEvent(
-                            kind="utterance",
-                            wav_bytes=pcm_to_wav_bytes(pcm, self.sample_rate),
-                            duration_s=round(dur, 3),
+                self._speech_chunks.append(chunk.copy())
+                if self._voice_streak >= self.start_confirm_chunks:
+                    self._in_speech = True
+                    events.append(VADEvent(kind="speech_start"))
+            else:
+                self._speech_chunks.append(chunk.copy())
+        else:
+            self._voice_streak = 0
+            if self._in_speech:
+                self._speech_chunks.append(chunk.copy())
+                self._silence_count += 1
+                if self._silence_count >= self.silence_chunks_to_end:
+                    self._in_speech = False
+                    if len(self._speech_chunks) >= self.min_speech_chunks:
+                        pcm = np.concatenate(self._speech_chunks, axis=0)
+                        dur = pcm.size / float(self.sample_rate)
+                        events.append(
+                            VADEvent(
+                                kind="utterance",
+                                wav_bytes=pcm_to_wav_bytes(pcm, self.sample_rate),
+                                duration_s=round(dur, 3),
+                            )
                         )
-                    )
+                    self._speech_chunks = []
+                    self._silence_count = 0
+            else:
                 self._speech_chunks = []
-                self._silence_count = 0
         return events
 
     def reset(self) -> None:
         self._in_speech = False
+        self._voice_streak = 0
         self._silence_count = 0
         self._speech_chunks.clear()
 
@@ -105,20 +116,37 @@ async def mic_listen_loop(
     on_utterance: Optional[Callable[[bytes, float], Awaitable[None]]] = None,
     sample_rate: int = 16000,
     chunk_duration_s: float = 0.08,
-    energy_threshold: float = 0.02,
+    energy_threshold: float = 0.045,
 ) -> None:
-    """Capture live microphone audio via ``sounddevice`` and run EnergyVAD."""
+    """Capture live microphone audio via ``sounddevice`` and run EnergyVAD.
+
+    Uses drop-oldest backpressure so ``QueueFull`` is never raised, and
+    dispatches ``on_utterance`` as a background task so transcription latency
+    never blocks the mic reader.
+    """
     import sounddevice as sd  # type: ignore
 
     loop = asyncio.get_running_loop()
-    queue: asyncio.Queue[np.ndarray] = asyncio.Queue(maxsize=32)
+    queue: asyncio.Queue[np.ndarray] = asyncio.Queue(maxsize=64)
     vad = EnergyVAD(sample_rate=sample_rate, energy_threshold=energy_threshold)
     blocksize = int(sample_rate * chunk_duration_s)
+    pending_tasks: set[asyncio.Task] = set()
+
+    def _safe_put(pcm: np.ndarray) -> None:
+        if queue.full():
+            try:
+                queue.get_nowait()  # drop oldest chunk cleanly (no traceback spam)
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            queue.put_nowait(pcm)
+        except asyncio.QueueFull:
+            pass
 
     def _callback(indata, frames, time_info, status) -> None:
         pcm = (indata[:, 0] * 32767.0).clip(-32768, 32767).astype(np.int16)
         try:
-            loop.call_soon_threadsafe(queue.put_nowait, pcm)
+            loop.call_soon_threadsafe(_safe_put, pcm)
         except Exception:
             pass
 
@@ -138,4 +166,6 @@ async def mic_listen_loop(
                 if ev.kind == "speech_start" and on_speech_start is not None:
                     on_speech_start()
                 elif ev.kind == "utterance" and ev.wav_bytes and on_utterance is not None:
-                    await on_utterance(ev.wav_bytes, ev.duration_s)
+                    task = asyncio.create_task(on_utterance(ev.wav_bytes, ev.duration_s))
+                    pending_tasks.add(task)
+                    task.add_done_callback(pending_tasks.discard)

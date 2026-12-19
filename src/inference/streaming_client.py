@@ -17,11 +17,15 @@ from src.inference.api_guard import ApiGuard
 from src.inference.stream_parser import ActionCommand, IncrementalCommandParser
 
 SYSTEM_INSTRUCTION = (
-    "You are a fast low-latency computer-use agent. "
+    "You are a fast low-latency Windows computer-use agent. "
+    "The user gives a screenshot with normalized coordinates from 0 to 1000 "
+    "(x=0 left, x=1000 right, y=0 top, y=1000 bottom). "
     "Respond ONLY with one or more compact JSON action objects, one per line, "
-    "with no markdown or prose. Format: "
-    '{"action":"click","x":123,"y":456} or {"action":"type","text":"..."} '
-    'or {"action":"wait"}. Output the first action immediately.'
+    "with no markdown or prose. Formats: "
+    '{"action":"click","x":500,"y":500} or '
+    '{"action":"type","text":"..."} or '
+    '{"action":"key","key":"win"} or '
+    '{"action":"wait"}. Output the first action immediately.'
 )
 
 
@@ -110,6 +114,22 @@ class GeminiStreamingClient:
                 continue
             cmds = parser.feed(text)
             for cmd in cmds:
+                # Rescale normalized 0..1000 coordinates to actual screen pixels
+                if cmd.action == "click" and cmd.x is not None and cmd.y is not None:
+                    h, w = image.shape[:2]
+                    px = max(0, min(w - 1, int(round((cmd.x / 1000.0) * w))))
+                    py = max(0, min(h - 1, int(round((cmd.y / 1000.0) * h))))
+                    cmd = ActionCommand(
+                        action=cmd.action,
+                        x=px,
+                        y=py,
+                        text=cmd.text,
+                        key=cmd.key,
+                        frame_id=cmd.frame_id,
+                        intent_version=cmd.intent_version,
+                        raw_json=cmd.raw_json,
+                        emitted_at=cmd.emitted_at,
+                    )
                 if early_dispatch:
                     yield cmd
                 else:

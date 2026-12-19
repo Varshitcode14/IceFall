@@ -231,19 +231,29 @@ async def run_real(mode: str, use_voice: bool, max_requests: int) -> int:
             print("[LISTEN] Live microphone enabled (speak naturally; barge-in interrupts).")
 
             def on_barge_in():
-                snap = intent.clear()
-                print(f"[LISTEN] speech detected -> barge-in cleared old intent (v={snap.version})")
+                print("[LISTEN] speech detected...")
 
             async def on_utt(wav_bytes: bytes, dur_s: float):
                 print(f"[LISTEN] transcribing {dur_s:.1f}s utterance...")
-                text = await transcribe_wav_gemini(wav_bytes, guard, model.model)
-                if text:
+                try:
+                    text = await transcribe_wav_gemini(wav_bytes, guard, model.model)
+                except Exception as exc:
+                    print(f"[LISTEN] transcription error: {exc}")
+                    return
+                if text and len(text) >= 3 and any(ch.isalpha() for ch in text):
                     snap = intent.update(text, active=True)
                     print(f"[LISTEN] intent v={snap.version}: {snap.text!r}")
+                else:
+                    print(f"[LISTEN] ignored noise/short clip: {text!r}")
 
             tasks.append(
                 asyncio.create_task(
-                    mic_listen_loop(stop_event, on_speech_start=on_barge_in, on_utterance=on_utt)
+                    mic_listen_loop(
+                        stop_event,
+                        on_speech_start=on_barge_in,
+                        on_utterance=on_utt,
+                        energy_threshold=0.045,
+                    )
                 )
             )
         try:

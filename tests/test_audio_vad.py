@@ -23,6 +23,7 @@ def test_energy_vad_detects_barge_in_and_utterance():
         energy_threshold=0.05,
         silence_chunks_to_end=2,
         min_speech_chunks=2,
+        start_confirm_chunks=1,
     )
     silence = np.zeros(160, dtype=np.int16)
     loud = np.full(160, 12000, dtype=np.int16)
