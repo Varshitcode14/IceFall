@@ -85,15 +85,10 @@ class GeminiStreamingClient:
     def _build_config(self):
         from google.genai import types
 
-        kwargs = {
-            "system_instruction": SYSTEM_INSTRUCTION,
-            "temperature": 0.0,
-        }
-        try:
-            kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-        except Exception:
-            pass
-        return types.GenerateContentConfig(**kwargs)
+        return types.GenerateContentConfig(
+            system_instruction=SYSTEM_INSTRUCTION,
+            temperature=0.0,
+        )
 
     def _rescale_cmd(self, cmd: ActionCommand, image: np.ndarray) -> ActionCommand:
         if cmd.action == "click" and cmd.x is not None and cmd.y is not None:
