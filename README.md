@@ -1,10 +1,17 @@
 # IceFall (`skydive-ot`) — Decoupled Sub-Second Computer-Use Agent Prototype
 
 [![GitHub](https://img.shields.io/badge/repo-Varshitcode14%2FIceFall-blue)](https://github.com/Varshitcode14/IceFall)
-[![Tests](https://img.shields.io/badge/tests-20%20passed-brightgreen)](#1-run-all-tests-zero-api-calls)
+[![Tests](https://img.shields.io/badge/tests-23%20passed-brightgreen)](#1-run-all-tests-zero-api-calls)
 [![Python](https://img.shields.io/badge/python-3.12-3776AB)](requirements.txt)
+[![Demo](https://img.shields.io/badge/demo-watch%20video-red)](https://drive.google.com/file/d/1NPbXvzWGRwg7mn9jPLWj4BMWei3v-Ixi/view?usp=sharing)
 
 An open-source, benchmarked computer-use AI agent built for the **Scogo AI *"Put OpenAI's SkyDive to Operation Theater"*** engineering challenge.
+
+### Submission Documents
+* **Architecture & Implementation Approach:** [`ARCHITECTURE.md`](ARCHITECTURE.md)
+* **Performance Benchmarks & Findings:** [`BENCHMARKS.md`](BENCHMARKS.md)
+* **Working Demo Video:** [Watch on Google Drive](https://drive.google.com/file/d/1NPbXvzWGRwg7mn9jPLWj4BMWei3v-Ixi/view?usp=sharing)
+* **Challenges Faced & Solutions (Word):** [`Challenges_Faced_and_Solutions_Varshit.docx`](Challenges_Faced_and_Solutions_Varshit.docx)
 
 Instead of the traditional sequential loop (`capture → send → wait → execute`), **IceFall** decouples **perception**, **intent listening**, **inference**, and **execution** into four concurrent `asyncio` loops — cutting latency, eliminating wasted idle inference, and preventing stale misclicks **without changing the underlying model**.
 
@@ -85,13 +92,17 @@ IceFall/
 ├── scripts/
 │   ├── discover_models.py         # Dynamic API model discovery -> config.yaml + smoke test
 │   ├── run_live.py                # HTTP streaming runner (--mode sim | dry-run | live, --voice)
-│   └── run_gemini_live.py         # Persistent Gemini Live WebSocket runner (voice + video)
+│   ├── run_gemini_live.py         # Persistent Gemini Live WebSocket runner (voice + video)
+│   ├── run_reliable.py            # Multi-step coding/browser agent (clipboard paste, g++, VS Code)
+│   └── run_interactive_voice.py   # 240s turn-by-turn voice runner with focus_window
 ├── benchmarks/
 │   ├── harness.py                 # Sequential vs Decoupled ablation benchmark
 │   ├── results.json               # Fixed-seed reproducible benchmark output
 │   └── test_ui/index.html         # Moving target + focus-stealing popup + delayed layout shift
-├── tests/                         # 20 offline unit & integration tests
-└── PHASE_*_REPORT.md              # Engineering build & verification logs
+├── tests/                         # 23 offline unit & integration tests
+├── ARCHITECTURE.md                # Detailed architecture & concurrent loop design
+├── BENCHMARKS.md                  # Full benchmark methodology & findings
+└── Challenges_Faced_and_Solutions_Varshit.docx
 ```
 
 ---
@@ -111,7 +122,7 @@ pip install sounddevice
 ```powershell
 python -m pytest -v tests
 ```
-Expected: **`20 passed`**
+Expected: **`23 passed`**
 
 ### 2. Run the Controlled Ablation Benchmark (Zero API Calls)
 ```powershell

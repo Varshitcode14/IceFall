@@ -15,6 +15,7 @@ __pycache__/
 # Logs & runtime artifacts
 usage_log.jsonl
 benchmarks/live_latency.jsonl
+config.yaml
 demo_output/
 *.log
 
